@@ -136,9 +136,8 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         m.getPersistentDataContainer().set(customKey, PersistentDataType.STRING, tag);
         it.setItemMeta(m);
         return it;
-    }
-
-    @Override
+                }
+        @Override
     public boolean onCommand(CommandSender s, Command cmd, String lbl, String[] args) {
         if (args.length < 3 || !args[0].equalsIgnoreCase("give")) {
             s.sendMessage(txt("/magmaalch give <игрок> <anvil|brewer|furnace_fast|furnace_double|furnace_ultra> [кол-во]", NamedTextColor.RED, false));
@@ -155,7 +154,8 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         s.sendMessage(txt("Выдано игроку " + p.getName(), NamedTextColor.GREEN, false));
         return true;
     }
-        private void giveInstantExp(Player p, int exp) {
+
+    private void giveInstantExp(Player p, int exp) {
         if (exp <= 0) return;
         List<ItemStack> eq = new ArrayList<>(Arrays.asList(p.getInventory().getArmorContents()));
         eq.add(p.getInventory().getItemInMainHand());
@@ -182,7 +182,6 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onOrbSpawn(EntitySpawnEvent e) {
         if (!(e.getEntity() instanceof ExperienceOrb orb)) return;
-        orb.setPickupDelay(0);
         Player nearest = null;
         double best = 36.0;
         for (Player p : orb.getWorld().getPlayers()) {
@@ -204,8 +203,7 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         for (ItemStack it : e.getInventory().getContents()) makePotionStackable(it);
         for (ItemStack it : e.getPlayer().getInventory().getContents()) makePotionStackable(it);
     }
-
-    @EventHandler
+        @EventHandler
     public void onPlace(BlockPlaceEvent e) {
         ItemMeta m = e.getItemInHand().getItemMeta();
         if (m == null) return;
@@ -246,7 +244,8 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     @EventHandler public void onBrew(BrewingStartEvent e) { if (brewers.contains(locKey(e.getBlock().getLocation()))) e.setTotalBrewTime(200); }
     @EventHandler public void onFurnaceStart(FurnaceStartSmeltEvent e) { String k = locKey(e.getBlock().getLocation()); if (fFast.contains(k) || fUltra.contains(k)) e.setTotalCookTime(Math.max(1, e.getTotalCookTime() / 2)); }
     @EventHandler public void onFurnaceSmelt(FurnaceSmeltEvent e) { String k = locKey(e.getBlock().getLocation()); if (fDouble.contains(k) || fUltra.contains(k)) { ItemStack res = e.getResult(); res.setAmount(Math.min(res.getMaxStackSize(), res.getAmount() * 2)); e.setResult(res); } }
-        private ItemStack pane(Material mat) {
+
+    private ItemStack pane(Material mat) {
         ItemStack it = new ItemStack(mat);
         ItemMeta m = it.getItemMeta();
         m.displayName(txt(" ", NamedTextColor.GRAY, false));
@@ -315,8 +314,7 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         if (item != null && item.getType() != Material.AIR)
             e.getPlayer().getInventory().addItem(item).values().forEach(left -> e.getPlayer().getWorld().dropItemNaturally(e.getPlayer().getLocation(), left));
     }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
+        @EventHandler(priority = EventPriority.HIGHEST)
     public void onAnvil(PrepareAnvilEvent e) {
         AnvilInventory inv = e.getInventory();
         if (inv.getLocation() == null || !anvils.contains(locKey(inv.getLocation()))) return;
@@ -459,3 +457,5 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         else it.addUnsafeEnchantment(e, l);
     }
 }
+
+                                            
