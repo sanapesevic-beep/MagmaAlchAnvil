@@ -3,6 +3,7 @@ package ru.magmaworld.alchanvil;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.*;
 import org.bukkit.block.Block;
@@ -12,6 +13,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.ExperienceOrb;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -19,11 +21,14 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.*;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntitySpawnEvent;
+import org.bukkit.event.entity.ExpBottleEvent;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.PotionMeta;
@@ -49,6 +54,31 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     private final Map<Enchantment, Integer> limits = Map.of(
             Enchantment.EFFICIENCY, 10, Enchantment.FORTUNE, 5,
             Enchantment.UNBREAKING, 5, Enchantment.PROTECTION, 5, Enchantment.SHARPNESS, 7
+    );
+    private static final Map<String, String> RU_ENCH = Map.ofEntries(
+            Map.entry("sharpness", "Острота"), Map.entry("smite", "Небесная кара"),
+            Map.entry("bane_of_arthropods", "Бич членистоногих"), Map.entry("knockback", "Отдача"),
+            Map.entry("fire_aspect", "Заговор огня"), Map.entry("looting", "Добыча"),
+            Map.entry("sweeping_edge", "Разящий клинок"), Map.entry("efficiency", "Эффективность"),
+            Map.entry("silk_touch", "Шёлковое касание"), Map.entry("unbreaking", "Прочность"),
+            Map.entry("fortune", "Удача"), Map.entry("power", "Сила"),
+            Map.entry("punch", "Откидывание"), Map.entry("flame", "Воспламенение"),
+            Map.entry("infinity", "Бесконечность"), Map.entry("protection", "Защита"),
+            Map.entry("fire_protection", "Огнеупорность"), Map.entry("feather_falling", "Невесомость"),
+            Map.entry("blast_protection", "Взрывоустойчивость"), Map.entry("projectile_protection", "Защита от снарядов"),
+            Map.entry("respiration", "Подводное дыхание"), Map.entry("aqua_affinity", "Подводник"),
+            Map.entry("thorns", "Шипы"), Map.entry("depth_strider", "Подводная ходьба"),
+            Map.entry("frost_walker", "Ледоход"), Map.entry("soul_speed", "Скорость души"),
+            Map.entry("swift_sneak", "Проворство"), Map.entry("mending", "Починка"),
+            Map.entry("vanishing_curse", "Проклятие утраты"), Map.entry("binding_curse", "Проклятие несъёмности"),
+            Map.entry("loyalty", "Верность"), Map.entry("impaling", "Пронзатель"),
+            Map.entry("riptide", "Тягун"), Map.entry("channeling", "Громовержец"),
+            Map.entry("multishot", "Тройной выстрел"), Map.entry("quick_charge", "Быстрая перезарядка"),
+            Map.entry("piercing", "Пронзающая стрела"), Map.entry("luck_of_the_sea", "Везучий рыбак"),
+            Map.entry("lure", "Приманка"), Map.entry("density", "Плотность"),
+            Map.entry("breach", "Прорыв"), Map.entry("wind_burst", "Порыв ветра"),
+            Map.entry("bulldozer", "Бульдозер"), Map.entry("magnet", "Магнит"),
+            Map.entry("pinger", "Пингер")
     );
 
     @Override
@@ -108,39 +138,7 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         it.setItemMeta(m);
         return it;
     }
-
-    @Override
-    public boolean onCommand(CommandSender s, Command cmd, String lbl, String[] args) {
-        if (args.length < 3 || !args[0].equalsIgnoreCase("give")) {
-            s.sendMessage(txt("/magmaalch give <игрок> <anvil|brewer|furnace_fast|furnace_double|furnace_ultra> [кол-во]", NamedTextColor.RED, false));
-            return true;
-        }
-        Player p = Bukkit.getPlayer(args[1]);
-        if (p == null) { s.sendMessage(txt("Игрок не в сети.", NamedTextColor.RED, false)); return true; }
-        int amt = 1;
-        if (args.length >= 4) { try { amt = Integer.parseInt(args[3]); } catch (NumberFormatException ignored) {} }
-        ItemStack it = getCustomItem(args[2]);
-        if (it == null) { s.sendMessage(txt("Неверный тип предмета.", NamedTextColor.RED, false)); return true; }
-        it.setAmount(amt);
-        p.getInventory().addItem(it);
-        s.sendMessage(txt("Выдано игроку " + p.getName(), NamedTextColor.GREEN, false));
-        return true;
-    }
-
-    private boolean isPotionMat(Material m) { return m == Material.POTION || m == Material.SPLASH_POTION || m == Material.LINGERING_POTION; }
-    private void makePotionStackable(ItemStack it) {
-        if (it == null || !isPotionMat(it.getType())) return;
-        ItemMeta m = it.getItemMeta();
-        if (m != null && (!m.hasMaxStackSize() || m.getMaxStackSize() < 64)) { m.setMaxStackSize(64); it.setItemMeta(m); }
-    }
-
-    @EventHandler public void onPickup(EntityPickupItemEvent e) { makePotionStackable(e.getItem().getItemStack()); }
-    @EventHandler public void onInvOpen(InventoryOpenEvent e) {
-        for (ItemStack it : e.getInventory().getContents()) makePotionStackable(it);
-        for (ItemStack it : e.getPlayer().getInventory().getContents()) makePotionStackable(it);
-    }
-
-    @EventHandler
+            @EventHandler
     public void onPlace(BlockPlaceEvent e) {
         ItemMeta m = e.getItemInHand().getItemMeta();
         if (m == null) return;
@@ -166,8 +164,8 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         saveBlocks();
         if (shouldDrop) {
             if (b.getState() instanceof Container cont) {
-                for (ItemStack content : cont.getInventory().getContents())
-                    if (content != null && content.getType() != Material.AIR) b.getWorld().dropItemNaturally(b.getLocation(), content.clone());
+                for (ItemStack c : cont.getInventory().getContents())
+                    if (c != null && c.getType() != Material.AIR) b.getWorld().dropItemNaturally(b.getLocation(), c.clone());
                 cont.getInventory().clear();
             }
             b.getWorld().dropItemNaturally(b.getLocation(), getCustomItem(dropType));
@@ -182,32 +180,43 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     @EventHandler public void onFurnaceStart(FurnaceStartSmeltEvent e) { String k = locKey(e.getBlock().getLocation()); if (fFast.contains(k) || fUltra.contains(k)) e.setTotalCookTime(Math.max(1, e.getTotalCookTime() / 2)); }
     @EventHandler public void onFurnaceSmelt(FurnaceSmeltEvent e) { String k = locKey(e.getBlock().getLocation()); if (fDouble.contains(k) || fUltra.contains(k)) { ItemStack res = e.getResult(); res.setAmount(Math.min(res.getMaxStackSize(), res.getAmount() * 2)); e.setResult(res); } }
 
+    private ItemStack pane(Material mat) {
+        ItemStack it = new ItemStack(mat);
+        ItemMeta m = it.getItemMeta();
+        m.displayName(txt(" ", NamedTextColor.GRAY, false));
+        it.setItemMeta(m);
+        return it;
+    }
+
+    private String getRuEnchName(Enchantment ench) {
+        String key = ench.getKey().getKey().toLowerCase();
+        if (RU_ENCH.containsKey(key)) return RU_ENCH.get(key);
+        String plain = PlainTextComponentSerializer.plainText().serialize(ench.description());
+        return plain.isEmpty() ? key.toUpperCase() : plain;
+    }
+
     @EventHandler
     public void onGrindstoneOpen(PlayerInteractEvent e) {
-        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.getClickedBlock() == null) return;
-        if (e.getClickedBlock().getType() != Material.GRINDSTONE) return;
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.getClickedBlock() == null || e.getClickedBlock().getType() != Material.GRINDSTONE) return;
         e.setCancelled(true);
         Player p = e.getPlayer();
         selectedGrind.put(p.getUniqueId(), new HashSet<>());
-        Inventory gui = Bukkit.createInventory(null, 45, txt("Точило | Снятие чар", NamedTextColor.DARK_GRAY, true));
+        Component title = MiniMessage.miniMessage().deserialize("<!italic><bold><gradient:#FF5500:#FFAA00>Точило</gradient></bold> <dark_gray>|</dark_gray> <gold>MagmaWorld</gold>");
+        Inventory gui = Bukkit.createInventory(null, 45, title);
         refreshGrindGui(p, gui);
         p.openInventory(gui);
     }
 
     private void refreshGrindGui(Player p, Inventory gui) {
-        ItemStack glass = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
-        ItemMeta gm = glass.getItemMeta();
-        gm.displayName(txt(" ", NamedTextColor.GRAY, false));
-        glass.setItemMeta(gm);
+        ItemStack orange = pane(Material.ORANGE_STAINED_GLASS_PANE), black = pane(Material.BLACK_STAINED_GLASS_PANE);
         for (int i = 0; i < 45; i++) {
-            if (i != 4) gui.setItem(i, glass);
+            if (i != 19) gui.setItem(i, (i < 9 || i >= 36) ? orange : black);
         }
-        ItemStack target = gui.getItem(4);
+        ItemStack target = gui.getItem(19);
         Set<Enchantment> sel = selectedGrind.computeIfAbsent(p.getUniqueId(), k -> new HashSet<>());
         sel.removeIf(en -> target == null || !target.containsEnchantment(en));
-
         if (target != null && !target.getEnchantments().isEmpty()) {
-            int[] slots = {10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25};
+            int[] slots = {11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 29, 30, 31, 32, 33};
             int idx = 0;
             for (var en : target.getEnchantments().entrySet()) {
                 if (idx >= slots.length) break;
@@ -216,31 +225,31 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
                 ItemStack book = new ItemStack(isSel ? Material.ENCHANTED_BOOK : Material.BOOK);
                 ItemMeta bm = book.getItemMeta();
                 if (bm instanceof EnchantmentStorageMeta esm) esm.addStoredEnchant(ench, en.getValue(), true);
-                bm.displayName(txt((isSel ? "[✔] Снять: " : "[✖] Оставить: ") + ench.getKey().getKey().toUpperCase() + " " + en.getValue(), isSel ? NamedTextColor.RED : NamedTextColor.YELLOW, true));
-                bm.lore(List.of(txt(isSel ? "Нажмите, чтобы отменить выбор" : "Нажмите, чтобы выбрать для снятия", NamedTextColor.GRAY, false)));
+                bm.displayName(txt((isSel ? "[✔] Снять: " : "[✖] Оставить: ") + getRuEnchName(ench) + " " + en.getValue(), isSel ? NamedTextColor.RED : NamedTextColor.GOLD, true));
+                bm.lore(List.of(txt(isSel ? "• Нажмите, чтобы отменить выбор" : "• Нажмите, чтобы выбрать для снятия", NamedTextColor.GRAY, false)));
                 bm.getPersistentDataContainer().set(enchKey, PersistentDataType.STRING, ench.getKey().toString());
                 book.setItemMeta(bm);
                 gui.setItem(slots[idx++], book);
             }
         }
-        ItemStack confirm = new ItemStack(sel.isEmpty() ? Material.RED_CONCRETE : Material.LIME_CONCRETE);
+        ItemStack confirm = new ItemStack(sel.isEmpty() ? Material.RED_STAINED_GLASS_PANE : Material.LIME_CONCRETE);
         ItemMeta cm = confirm.getItemMeta();
-        cm.displayName(txt(sel.isEmpty() ? "Положите предмет сверху (слот 5) и выберите чары" : "✔ Подтвердить снятие (" + sel.size() + ")", sel.isEmpty() ? NamedTextColor.RED : NamedTextColor.GREEN, true));
+        if (!sel.isEmpty()) cm.setEnchantmentGlintOverride(true);
+        cm.displayName(txt(sel.isEmpty() ? "Положите предмет слева" : "✔ Подтвердить (" + sel.size() + ")", sel.isEmpty() ? NamedTextColor.RED : NamedTextColor.GREEN, true));
+        cm.lore(List.of(txt(sel.isEmpty() ? "• Слот с левого края для предмета" : "• Нажмите, чтобы снять выбранные чары", NamedTextColor.GRAY, false)));
         confirm.setItemMeta(cm);
-        gui.setItem(40, confirm);
+        gui.setItem(25, confirm);
     }
 
     @EventHandler
     public void onGrindClose(InventoryCloseEvent e) {
-        if (!PlainTextComponentSerializer.plainText().serialize(e.getView().title()).equals("Точило | Снятие чар")) return;
+        if (!PlainTextComponentSerializer.plainText().serialize(e.getView().title()).equals("Точило | MagmaWorld")) return;
         selectedGrind.remove(e.getPlayer().getUniqueId());
-        ItemStack item = e.getInventory().getItem(4);
-        if (item != null && item.getType() != Material.AIR) {
+        ItemStack item = e.getInventory().getItem(19);
+        if (item != null && item.getType() != Material.AIR)
             e.getPlayer().getInventory().addItem(item).values().forEach(left -> e.getPlayer().getWorld().dropItemNaturally(e.getPlayer().getLocation(), left));
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
+            }
+        @EventHandler(priority = EventPriority.HIGHEST)
     public void onAnvil(PrepareAnvilEvent e) {
         AnvilInventory inv = e.getInventory();
         if (inv.getLocation() == null || !anvils.contains(locKey(inv.getLocation()))) return;
@@ -287,14 +296,14 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         if (e.getCurrentItem() != null) makePotionStackable(e.getCurrentItem());
         Player p = (Player) e.getWhoClicked();
 
-        if (PlainTextComponentSerializer.plainText().serialize(e.getView().title()).equals("Точило | Снятие чар")) {
+        if (PlainTextComponentSerializer.plainText().serialize(e.getView().title()).equals("Точило | MagmaWorld")) {
             Inventory top = e.getView().getTopInventory();
-            if (e.getClickedInventory() == top && e.getSlot() != 4) {
+            if (e.getClickedInventory() == top && e.getSlot() != 19) {
                 e.setCancelled(true);
                 ItemStack clicked = e.getCurrentItem();
                 if (clicked == null) return;
-                if (e.getSlot() == 40) {
-                    ItemStack target = top.getItem(4);
+                if (e.getSlot() == 25) {
+                    ItemStack target = top.getItem(19);
                     Set<Enchantment> sel = selectedGrind.get(p.getUniqueId());
                     if (target != null && sel != null && !sel.isEmpty()) {
                         for (Enchantment en : sel) target.removeEnchantment(en);
@@ -383,5 +392,3 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         else it.addUnsafeEnchantment(e, l);
     }
 }
-
-            
