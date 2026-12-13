@@ -16,8 +16,10 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BrewingStartEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.*;
 import org.bukkit.inventory.AnvilInventory;
@@ -79,7 +81,7 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     public ItemStack getCustomItem(String type) {
         return switch (type.toLowerCase()) {
             case "anvil" -> makeItem(Material.ANVIL, "Наковальня Древних", NamedTextColor.GOLD, "ANVIL",
-                    List.of("• Нерушимая наковальня", "• Лимиты чар: Острота VII, Эфф. X, Удача V", "• Скрещивает зелья II и III уровней"));
+                    List.of("• Нерушимая наковальня (без лимита 40 lvl)", "• Лимиты чар: Острота VII, Эфф. X, Удача V", "• Скрещивает зелья II и III уровней", "• Снимает чары с предмета на пустую книгу"));
             case "brewer" -> makeItem(Material.BREWING_STAND, "Алхимический котёл", NamedTextColor.LIGHT_PURPLE, "BREWER",
                     List.of("• Варит зелья в 2 раза быстрее"));
             case "furnace_fast" -> makeItem(Material.FURNACE, "Печь Скорости", NamedTextColor.AQUA, "F_FAST",
@@ -104,7 +106,8 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         it.setItemMeta(m);
         return it;
     }
-        @Override
+
+    @Override
     public boolean onCommand(CommandSender s, Command cmd, String lbl, String[] args) {
         if (args.length < 3 || !args[0].equalsIgnoreCase("give")) {
             s.sendMessage(txt("/magmaalch give <игрок> <anvil|brewer|furnace_fast|furnace_double|furnace_ultra> [кол-во]", NamedTextColor.RED, false));
@@ -122,8 +125,12 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         return true;
     }
 
+    private boolean isPotionMat(Material m) {
+        return m == Material.POTION || m == Material.SPLASH_POTION || m == Material.LINGERING_POTION;
+    }
+
     private void makePotionStackable(ItemStack it) {
-        if (it == null || it.getType() != Material.POTION) return;
+        if (it == null || !isPotionMat(it.getType())) return;
         ItemMeta m = it.getItemMeta();
         if (m != null && (!m.hasMaxStackSize() || m.getMaxStackSize() < 64)) {
             m.setMaxStackSize(64);
@@ -157,28 +164,47 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         saveBlocks();
     }
 
-    @EventHandler
-    public void onBreak(BlockBreakEvent e) {
-        Block b = e.getBlock();
+    private boolean dropCustomBlock(Block b, boolean shouldDrop) {
         String k = locKey(b.getLocation());
         String dropType = anvils.remove(k) ? "anvil" : brewers.remove(k) ? "brewer" :
                 fFast.remove(k) ? "furnace_fast" : fDouble.remove(k) ? "furnace_double" :
                 fUltra.remove(k) ? "furnace_ultra" : null;
-        if (dropType != null) {
-            saveBlocks();
-            e.setDropItems(false);
-            if (e.getPlayer().getGameMode() != GameMode.CREATIVE) {
-                if (b.getState() instanceof Container cont) {
-                    for (ItemStack content : cont.getInventory().getContents()) {
-                        if (content != null && content.getType() != Material.AIR) {
-                            b.getWorld().dropItemNaturally(b.getLocation(), content.clone());
-                        }
+        if (dropType == null) return false;
+        saveBlocks();
+        if (shouldDrop) {
+            if (b.getState() instanceof Container cont) {
+                for (ItemStack content : cont.getInventory().getContents()) {
+                    if (content != null && content.getType() != Material.AIR) {
+                        b.getWorld().dropItemNaturally(b.getLocation(), content.clone());
                     }
-                    cont.getInventory().clear();
                 }
-                b.getWorld().dropItemNaturally(b.getLocation(), getCustomItem(dropType));
+                cont.getInventory().clear();
             }
+            b.getWorld().dropItemNaturally(b.getLocation(), getCustomItem(dropType));
         }
+        return true;
+    }
+
+    @EventHandler
+    public void onBreak(BlockBreakEvent e) {
+        boolean isCreative = e.getPlayer().getGameMode() == GameMode.CREATIVE;
+        if (dropCustomBlock(e.getBlock(), !isCreative)) e.setDropItems(false);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent e) {
+        e.blockList().removeIf(b -> {
+            if (dropCustomBlock(b, true)) { b.setType(Material.AIR); return true; }
+            return false;
+        });
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent e) {
+        e.blockList().removeIf(b -> {
+            if (dropCustomBlock(b, true)) { b.setType(Material.AIR); return true; }
+            return false;
+        });
     }
 
     @EventHandler
@@ -205,38 +231,61 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     public void onAnvil(PrepareAnvilEvent e) {
         AnvilInventory inv = e.getInventory();
         if (inv.getLocation() == null || !anvils.contains(locKey(inv.getLocation()))) return;
+        inv.setMaximumRepairCost(999999);
         ItemStack l = inv.getItem(0), r = inv.getItem(1);
         if (l == null || r == null) return;
-        if (l.getType() == Material.POTION && r.getType() == Material.POTION) {
+
+        if (isPotionMat(l.getType()) && l.getType() == r.getType()) {
+            Material potMat = l.getType();
             PotionEffectType t1 = getPotEff(l, 1), t2 = getPotEff(r, 1);
             if (t1 != null && t1.equals(t2)) {
                 int c = Math.min(l.getAmount(), r.getAmount());
-                e.setResult(makePot(List.of(t1), c));
-                inv.setRepairCost(c * 10);
+                e.setResult(makePot(potMat, List.of(t1), c));
+                inv.setRepairCost(Math.min(39, c * 10));
                 return;
             }
             PotionEffectType s1 = getPotEff(l, 2), s2 = getPotEff(r, 2);
             if (s1 != null && s2 != null && !s1.equals(s2)) {
                 int c = Math.min(l.getAmount(), r.getAmount());
-                e.setResult(makePot(List.of(PotionEffectType.STRENGTH, PotionEffectType.SPEED), c));
-                inv.setRepairCost(c * 10);
+                e.setResult(makePot(potMat, List.of(PotionEffectType.STRENGTH, PotionEffectType.SPEED), c));
+                inv.setRepairCost(Math.min(39, c * 10));
                 return;
             }
         }
+
+        if (r.getType() == Material.BOOK && !l.getEnchantments().isEmpty() && l.getType() != Material.ENCHANTED_BOOK) {
+            ItemStack book = new ItemStack(Material.ENCHANTED_BOOK);
+            EnchantmentStorageMeta bm = (EnchantmentStorageMeta) book.getItemMeta();
+            for (var en : l.getEnchantments().entrySet()) {
+                bm.addStoredEnchant(en.getKey(), en.getValue(), true);
+                break;
+            }
+            book.setItemMeta(bm);
+            e.setResult(book);
+            inv.setRepairCost(15);
+            return;
+        }
+
         ItemStack res = l.clone();
         Map<Enchantment, Integer> le = getEnch(l), re = getEnch(r);
-        if (re.isEmpty()) return;
-        boolean ok = false;
-        int cost = 0;
-        for (var en : re.entrySet()) {
-            Enchantment ench = en.getKey();
-            int rl = en.getValue(), ll = le.getOrDefault(ench, 0);
-            if (l.getType() != Material.ENCHANTED_BOOK && !ench.canEnchantItem(l)) continue;
-            int max = limits.getOrDefault(ench, ench.getMaxLevel());
-            int nl = (ll == rl) ? Math.min(ll + 1, max) : Math.min(Math.max(ll, rl), max);
-            if (nl > ll) { setEnch(res, ench, nl); ok = true; cost += nl * 2; }
+        if (!re.isEmpty()) {
+            boolean ok = false;
+            int cost = 0;
+            for (var en : re.entrySet()) {
+                Enchantment ench = en.getKey();
+                int rl = en.getValue(), ll = le.getOrDefault(ench, 0);
+                if (l.getType() != Material.ENCHANTED_BOOK && !ench.canEnchantItem(l)) continue;
+                int max = limits.getOrDefault(ench, ench.getMaxLevel());
+                int nl = (ll == rl) ? Math.min(ll + 1, max) : Math.min(Math.max(ll, rl), max);
+                if (nl > ll) { setEnch(res, ench, nl); ok = true; cost += nl * 2; }
+            }
+            if (ok) {
+                e.setResult(res);
+                inv.setRepairCost(Math.min(39, Math.max(1, cost)));
+                return;
+            }
         }
-        if (ok) { e.setResult(res); inv.setRepairCost(Math.max(1, cost)); }
+        if (inv.getRepairCost() >= 40) inv.setRepairCost(39);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -253,13 +302,31 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         });
         if (e.getRawSlot() == 2) {
             ItemStack l = inv.getItem(0), r = inv.getItem(1), res = inv.getItem(2);
-            if (l != null && r != null && res != null && l.getType() == Material.POTION && r.getType() == Material.POTION) {
-                Player p = (Player) e.getWhoClicked();
-                int cost = inv.getRepairCost();
+            if (l == null || r == null || res == null) return;
+            Player p = (Player) e.getWhoClicked();
+
+            if (r.getType() == Material.BOOK && res.getType() == Material.ENCHANTED_BOOK && !l.getEnchantments().isEmpty()) {
+                int cost = 15;
                 if (p.getGameMode() != GameMode.CREATIVE && p.getLevel() < cost) return;
                 e.setCancelled(true);
-                int used = res.getAmount();
                 if (p.getGameMode() != GameMode.CREATIVE) p.setLevel(p.getLevel() - cost);
+                Enchantment first = l.getEnchantments().keySet().iterator().next();
+                l.removeEnchantment(first);
+                r.setAmount(r.getAmount() - 1);
+                inv.setItem(0, l);
+                inv.setItem(1, r.getAmount() > 0 ? r : null);
+                inv.setItem(2, null);
+                if (e.isShiftClick()) p.getInventory().addItem(res.clone()); else p.setItemOnCursor(res.clone());
+                p.playSound(p.getLocation(), Sound.BLOCK_ANVIL_USE, 1f, 1f);
+                return;
+            }
+
+            if (isPotionMat(l.getType()) && l.getType() == r.getType()) {
+                int used = res.getAmount();
+                int realCost = used * 10;
+                if (p.getGameMode() != GameMode.CREATIVE && p.getLevel() < realCost) return;
+                e.setCancelled(true);
+                if (p.getGameMode() != GameMode.CREATIVE) p.setLevel(p.getLevel() - realCost);
                 if (e.isShiftClick()) p.getInventory().addItem(res.clone()); else p.setItemOnCursor(res.clone());
                 l.setAmount(l.getAmount() - used); r.setAmount(r.getAmount() - used);
                 inv.setItem(0, l.getAmount() > 0 ? l : null); inv.setItem(1, r.getAmount() > 0 ? r : null); inv.setItem(2, null);
@@ -279,21 +346,22 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         return null;
     }
 
-    private ItemStack makePot(List<PotionEffectType> types, int amt) {
-        ItemStack it = new ItemStack(Material.POTION, amt);
+    private ItemStack makePot(Material mat, List<PotionEffectType> types, int amt) {
+        ItemStack it = new ItemStack(mat, amt);
         PotionMeta m = (PotionMeta) it.getItemMeta();
         m.clearCustomEffects();
         m.setMaxStackSize(64);
         for (PotionEffectType t : types) m.addCustomEffect(new PotionEffect(t, 3600, 2), true);
+        String prefix = mat == Material.SPLASH_POTION ? "Взрывное " : mat == Material.LINGERING_POTION ? "Туманное " : "";
         if (types.size() > 1) {
             m.setColor(Color.fromRGB(255, 170, 0));
-            m.displayName(txt("Зелье Мощности", NamedTextColor.GOLD, true));
+            m.displayName(txt(prefix + "Зелье Мощности", NamedTextColor.GOLD, true));
         } else if (types.get(0).equals(PotionEffectType.STRENGTH)) {
             m.setColor(Color.fromRGB(147, 36, 35));
-            m.displayName(txt("Зелье силы III", NamedTextColor.RED, false));
+            m.displayName(txt(prefix + "Зелье силы III", NamedTextColor.RED, false));
         } else {
             m.setColor(Color.fromRGB(124, 175, 198));
-            m.displayName(txt("Зелье стремительности III", NamedTextColor.AQUA, false));
+            m.displayName(txt(prefix + "Зелье стремительности III", NamedTextColor.AQUA, false));
         }
         it.setItemMeta(m);
         return it;
@@ -305,3 +373,7 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         else it.addUnsafeEnchantment(e, l);
     }
 }
+
+
+
+            
