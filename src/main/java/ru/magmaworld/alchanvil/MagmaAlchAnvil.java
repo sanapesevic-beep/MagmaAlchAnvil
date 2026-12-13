@@ -32,6 +32,7 @@ import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
@@ -50,7 +51,7 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     private final Set<String> fFast = new HashSet<>();
     private final Set<String> fDouble = new HashSet<>();
     private final Set<String> fUltra = new HashSet<>();
-    private final Map<UUID, Set<Enchantment>> selectedGrind = new HashMap<>();
+    private final Map<UUID, Set<String>> selectedGrind = new HashMap<>();
     private final Map<Enchantment, Integer> limits = Map.of(
             Enchantment.EFFICIENCY, 10, Enchantment.FORTUNE, 5,
             Enchantment.UNBREAKING, 5, Enchantment.PROTECTION, 5, Enchantment.SHARPNESS, 7
@@ -77,8 +78,9 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
             Map.entry("piercing", "Пронзающая стрела"), Map.entry("luck_of_the_sea", "Везучий рыбак"),
             Map.entry("lure", "Приманка"), Map.entry("density", "Плотность"),
             Map.entry("breach", "Прорыв"), Map.entry("wind_burst", "Порыв ветра"),
-            Map.entry("bulldozer", "Бульдозер"), Map.entry("magnet", "Магнит"),
-            Map.entry("pinger", "Пингер")
+            Map.entry("filter", "Фильтр"), Map.entry("magnet", "Магнит"),
+            Map.entry("experienced", "Опытный"), Map.entry("trench", "Траншея"),
+            Map.entry("smelter", "Плавитель"), Map.entry("warner", "Предупреждатель")
     );
         @Override
     public void onEnable() {
@@ -136,8 +138,8 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         m.getPersistentDataContainer().set(customKey, PersistentDataType.STRING, tag);
         it.setItemMeta(m);
         return it;
-                }
-        @Override
+                                      }
+                          @Override
     public boolean onCommand(CommandSender s, Command cmd, String lbl, String[] args) {
         if (args.length < 3 || !args[0].equalsIgnoreCase("give")) {
             s.sendMessage(txt("/magmaalch give <игрок> <anvil|brewer|furnace_fast|furnace_double|furnace_ultra> [кол-во]", NamedTextColor.RED, false));
@@ -253,11 +255,26 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         return it;
     }
 
-    private String getRuEnchName(Enchantment ench) {
-        String key = ench.getKey().getKey().toLowerCase();
-        if (RU_ENCH.containsKey(key)) return RU_ENCH.get(key);
-        String plain = PlainTextComponentSerializer.plainText().serialize(ench.description());
-        return plain.isEmpty() ? key.toUpperCase() : plain;
+    private String getRuName(String key) {
+        return RU_ENCH.getOrDefault(key.toLowerCase(), key.toUpperCase());
+    }
+
+    private Map<String, Integer> getAllItemEnchants(ItemStack target) {
+        Map<String, Integer> map = new LinkedHashMap<>();
+        if (target == null || target.getType() == Material.AIR) return map;
+        for (var en : target.getEnchantments().entrySet()) {
+            map.put("vanilla:" + en.getKey().getKey().getKey(), en.getValue());
+        }
+        if (target.hasItemMeta()) {
+            PersistentDataContainer pdc = target.getItemMeta().getPersistentDataContainer();
+            for (NamespacedKey k : pdc.getKeys()) {
+                if (k.getNamespace().equals("magmaenchants")) {
+                    Integer lvl = pdc.get(k, PersistentDataType.INTEGER);
+                    if (lvl != null) map.put("custom:" + k.getKey(), lvl);
+                }
+            }
+        }
+        return map;
     }
 
     @EventHandler
@@ -278,21 +295,39 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
             if (i != 19) gui.setItem(i, (i < 9 || i >= 36) ? orange : black);
         }
         ItemStack target = gui.getItem(19);
-        Set<Enchantment> sel = selectedGrind.computeIfAbsent(p.getUniqueId(), k -> new HashSet<>());
-        sel.removeIf(en -> target == null || !target.containsEnchantment(en));
-        if (target != null && !target.getEnchantments().isEmpty()) {
+        Map<String, Integer> allEnch = getAllItemEnchants(target);
+        Set<String> sel = selectedGrind.computeIfAbsent(p.getUniqueId(), k -> new HashSet<>());
+        sel.removeIf(id -> !allEnch.containsKey(id));
+
+        if (!allEnch.isEmpty()) {
             int[] slots = {11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 29, 30, 31, 32, 33};
             int idx = 0;
-            for (var en : target.getEnchantments().entrySet()) {
+            List<Component> targetLore = (target.hasItemMeta() && target.getItemMeta().hasLore()) ? target.getItemMeta().lore() : List.of();
+            for (var en : allEnch.entrySet()) {
                 if (idx >= slots.length) break;
-                Enchantment ench = en.getKey();
-                boolean isSel = sel.contains(ench);
+                String id = en.getKey();
+                String rawKey = id.substring(id.indexOf(':') + 1);
+                int lvl = en.getValue();
+                boolean isSel = sel.contains(id);
+
+                String displayTitle = getRuName(rawKey) + " " + lvl;
+                if (id.startsWith("custom:")) {
+                    String ruGuess = RU_ENCH.get(rawKey.toLowerCase());
+                    for (Component line : targetLore) {
+                        String plain = PlainTextComponentSerializer.plainText().serialize(line).replace("♦", "").trim();
+                        if (ruGuess != null && plain.toLowerCase().startsWith(ruGuess.toLowerCase())) {
+                            displayTitle = plain;
+                            break;
+                        }
+                    }
+                }
+
                 ItemStack book = new ItemStack(isSel ? Material.ENCHANTED_BOOK : Material.BOOK);
                 ItemMeta bm = book.getItemMeta();
-                if (bm instanceof EnchantmentStorageMeta esm) esm.addStoredEnchant(ench, en.getValue(), true);
-                bm.displayName(txt((isSel ? "[✔] Снять: " : "[✖] Оставить: ") + getRuEnchName(ench) + " " + en.getValue(), isSel ? NamedTextColor.RED : NamedTextColor.GOLD, true));
+                if (isSel) bm.setEnchantmentGlintOverride(true);
+                bm.displayName(txt((isSel ? "[✔] Снять: " : "[✖] Оставить: ") + displayTitle, isSel ? NamedTextColor.RED : NamedTextColor.GOLD, true));
                 bm.lore(List.of(txt(isSel ? "• Нажмите, чтобы отменить выбор" : "• Нажмите, чтобы выбрать для снятия", NamedTextColor.GRAY, false)));
-                bm.getPersistentDataContainer().set(enchKey, PersistentDataType.STRING, ench.getKey().toString());
+                bm.getPersistentDataContainer().set(enchKey, PersistentDataType.STRING, id);
                 book.setItemMeta(bm);
                 gui.setItem(slots[idx++], book);
             }
@@ -313,8 +348,33 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         ItemStack item = e.getInventory().getItem(19);
         if (item != null && item.getType() != Material.AIR)
             e.getPlayer().getInventory().addItem(item).values().forEach(left -> e.getPlayer().getWorld().dropItemNaturally(e.getPlayer().getLocation(), left));
+                                                                                                                                                                                }
+                    private void removeSelectedEnchants(ItemStack target, Set<String> sel) {
+        ItemMeta meta = target.getItemMeta();
+        if (meta == null) return;
+        List<Component> lore = meta.hasLore() ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+        PersistentDataContainer pdc = meta.getPersistentDataContainer();
+
+        for (String id : sel) {
+            String rawKey = id.substring(id.indexOf(':') + 1);
+            if (id.startsWith("vanilla:")) {
+                Enchantment ench = Registry.ENCHANTMENT.get(NamespacedKey.minecraft(rawKey));
+                if (ench != null) meta.removeEnchant(ench);
+            } else if (id.startsWith("custom:")) {
+                NamespacedKey customEnchKey = new NamespacedKey("magmaenchants", rawKey);
+                pdc.remove(customEnchKey);
+                String ruName = RU_ENCH.getOrDefault(rawKey.toLowerCase(), rawKey).toLowerCase();
+                lore.removeIf(line -> {
+                    String plain = PlainTextComponentSerializer.plainText().serialize(line).replace("♦", "").trim().toLowerCase();
+                    return plain.equals(ruName) || plain.startsWith(ruName + " ");
+                });
+            }
+        }
+        meta.lore(lore.isEmpty() ? null : lore);
+        target.setItemMeta(meta);
     }
-        @EventHandler(priority = EventPriority.HIGHEST)
+
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onAnvil(PrepareAnvilEvent e) {
         AnvilInventory inv = e.getInventory();
         if (inv.getLocation() == null || !anvils.contains(locKey(inv.getLocation()))) return;
@@ -369,9 +429,9 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
                 if (clicked == null) return;
                 if (e.getSlot() == 25) {
                     ItemStack target = top.getItem(19);
-                    Set<Enchantment> sel = selectedGrind.get(p.getUniqueId());
+                    Set<String> sel = selectedGrind.get(p.getUniqueId());
                     if (target != null && sel != null && !sel.isEmpty()) {
-                        for (Enchantment en : sel) target.removeEnchantment(en);
+                        removeSelectedEnchants(target, sel);
                         sel.clear();
                         p.playSound(p.getLocation(), Sound.BLOCK_GRINDSTONE_USE, 1f, 1f);
                         refreshGrindGui(p, top);
@@ -379,11 +439,10 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
                     return;
                 }
                 if (clicked.hasItemMeta() && clicked.getItemMeta().getPersistentDataContainer().has(enchKey, PersistentDataType.STRING)) {
-                    String keyStr = clicked.getItemMeta().getPersistentDataContainer().get(enchKey, PersistentDataType.STRING);
-                    Enchantment ench = Registry.ENCHANTMENT.get(NamespacedKey.fromString(keyStr));
-                    if (ench != null) {
-                        Set<Enchantment> sel = selectedGrind.computeIfAbsent(p.getUniqueId(), k -> new HashSet<>());
-                        if (!sel.add(ench)) sel.remove(ench);
+                    String id = clicked.getItemMeta().getPersistentDataContainer().get(enchKey, PersistentDataType.STRING);
+                    if (id != null) {
+                        Set<String> sel = selectedGrind.computeIfAbsent(p.getUniqueId(), k -> new HashSet<>());
+                        if (!sel.add(id)) sel.remove(id);
                         p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 1f, 1f);
                         refreshGrindGui(p, top);
                     }
@@ -456,6 +515,4 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         if (it.getItemMeta() instanceof EnchantmentStorageMeta bm) { bm.addStoredEnchant(e, l, true); it.setItemMeta(bm); }
         else it.addUnsafeEnchantment(e, l);
     }
-}
-
-                                            
+            }
