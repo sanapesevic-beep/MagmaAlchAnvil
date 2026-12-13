@@ -1,0 +1,9 @@
+name: MagmaAlchAnvil
+version: 1.0
+main: ru.magmaworld.alchanvil.MagmaAlchAnvil
+api-version: '1.21'
+commands:
+  magmaalch:
+    description: Выдать наковальню или зельеварку
+    permission: magmaalch.admin
+    
