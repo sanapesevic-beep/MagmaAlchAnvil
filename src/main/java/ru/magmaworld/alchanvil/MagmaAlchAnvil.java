@@ -80,8 +80,7 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
             Map.entry("bulldozer", "Бульдозер"), Map.entry("magnet", "Магнит"),
             Map.entry("pinger", "Пингер")
     );
-
-    @Override
+        @Override
     public void onEnable() {
         customKey = new NamespacedKey(this, "custom_block");
         enchKey = new NamespacedKey(this, "grind_ench");
@@ -138,7 +137,75 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         it.setItemMeta(m);
         return it;
     }
-            @EventHandler
+
+    @Override
+    public boolean onCommand(CommandSender s, Command cmd, String lbl, String[] args) {
+        if (args.length < 3 || !args[0].equalsIgnoreCase("give")) {
+            s.sendMessage(txt("/magmaalch give <игрок> <anvil|brewer|furnace_fast|furnace_double|furnace_ultra> [кол-во]", NamedTextColor.RED, false));
+            return true;
+        }
+        Player p = Bukkit.getPlayer(args[1]);
+        if (p == null) { s.sendMessage(txt("Игрок не в сети.", NamedTextColor.RED, false)); return true; }
+        int amt = 1;
+        if (args.length >= 4) { try { amt = Integer.parseInt(args[3]); } catch (NumberFormatException ignored) {} }
+        ItemStack it = getCustomItem(args[2]);
+        if (it == null) { s.sendMessage(txt("Неверный тип предмета.", NamedTextColor.RED, false)); return true; }
+        it.setAmount(amt);
+        p.getInventory().addItem(it);
+        s.sendMessage(txt("Выдано игроку " + p.getName(), NamedTextColor.GREEN, false));
+        return true;
+    }
+        private void giveInstantExp(Player p, int exp) {
+        if (exp <= 0) return;
+        List<ItemStack> eq = new ArrayList<>(Arrays.asList(p.getInventory().getArmorContents()));
+        eq.add(p.getInventory().getItemInMainHand());
+        eq.add(p.getInventory().getItemInOffHand());
+        Collections.shuffle(eq);
+        for (ItemStack item : eq) {
+            if (exp <= 0) break;
+            if (item != null && item.containsEnchantment(Enchantment.MENDING) && item.getItemMeta() instanceof Damageable dmg && dmg.hasDamage()) {
+                int repair = Math.min(dmg.getDamage(), exp * 2);
+                dmg.setDamage(dmg.getDamage() - repair);
+                item.setItemMeta(dmg);
+                exp -= (repair + 1) / 2;
+            }
+        }
+        if (exp > 0) p.giveExp(exp);
+        p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.3f, 1.2f);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onExpBottle(ExpBottleEvent e) {
+        if (e.getEntity().getShooter() instanceof Player p) { giveInstantExp(p, e.getExperience()); e.setExperience(0); e.setShowEffect(false); }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onOrbSpawn(EntitySpawnEvent e) {
+        if (!(e.getEntity() instanceof ExperienceOrb orb)) return;
+        orb.setPickupDelay(0);
+        Player nearest = null;
+        double best = 36.0;
+        for (Player p : orb.getWorld().getPlayers()) {
+            double d = p.getLocation().distanceSquared(orb.getLocation());
+            if (d < best) { best = d; nearest = p; }
+        }
+        if (nearest != null) { giveInstantExp(nearest, orb.getExperience()); e.setCancelled(true); }
+    }
+
+    private boolean isPotionMat(Material m) { return m == Material.POTION || m == Material.SPLASH_POTION || m == Material.LINGERING_POTION; }
+    private void makePotionStackable(ItemStack it) {
+        if (it == null || !isPotionMat(it.getType())) return;
+        ItemMeta m = it.getItemMeta();
+        if (m != null && (!m.hasMaxStackSize() || m.getMaxStackSize() < 64)) { m.setMaxStackSize(64); it.setItemMeta(m); }
+    }
+
+    @EventHandler public void onPickup(EntityPickupItemEvent e) { makePotionStackable(e.getItem().getItemStack()); }
+    @EventHandler public void onInvOpen(InventoryOpenEvent e) {
+        for (ItemStack it : e.getInventory().getContents()) makePotionStackable(it);
+        for (ItemStack it : e.getPlayer().getInventory().getContents()) makePotionStackable(it);
+    }
+
+    @EventHandler
     public void onPlace(BlockPlaceEvent e) {
         ItemMeta m = e.getItemInHand().getItemMeta();
         if (m == null) return;
@@ -179,8 +246,7 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     @EventHandler public void onBrew(BrewingStartEvent e) { if (brewers.contains(locKey(e.getBlock().getLocation()))) e.setTotalBrewTime(200); }
     @EventHandler public void onFurnaceStart(FurnaceStartSmeltEvent e) { String k = locKey(e.getBlock().getLocation()); if (fFast.contains(k) || fUltra.contains(k)) e.setTotalCookTime(Math.max(1, e.getTotalCookTime() / 2)); }
     @EventHandler public void onFurnaceSmelt(FurnaceSmeltEvent e) { String k = locKey(e.getBlock().getLocation()); if (fDouble.contains(k) || fUltra.contains(k)) { ItemStack res = e.getResult(); res.setAmount(Math.min(res.getMaxStackSize(), res.getAmount() * 2)); e.setResult(res); } }
-
-    private ItemStack pane(Material mat) {
+        private ItemStack pane(Material mat) {
         ItemStack it = new ItemStack(mat);
         ItemMeta m = it.getItemMeta();
         m.displayName(txt(" ", NamedTextColor.GRAY, false));
@@ -248,8 +314,9 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         ItemStack item = e.getInventory().getItem(19);
         if (item != null && item.getType() != Material.AIR)
             e.getPlayer().getInventory().addItem(item).values().forEach(left -> e.getPlayer().getWorld().dropItemNaturally(e.getPlayer().getLocation(), left));
-            }
-        @EventHandler(priority = EventPriority.HIGHEST)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onAnvil(PrepareAnvilEvent e) {
         AnvilInventory inv = e.getInventory();
         if (inv.getLocation() == null || !anvils.contains(locKey(inv.getLocation()))) return;
