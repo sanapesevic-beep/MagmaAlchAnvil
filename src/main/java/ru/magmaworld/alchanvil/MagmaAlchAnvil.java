@@ -211,7 +211,7 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     @EventHandler public void onInvOpen(InventoryOpenEvent e) {
         for (ItemStack it : e.getInventory().getContents()) makePotionStackable(it);
         for (ItemStack it : e.getPlayer().getInventory().getContents()) makePotionStackable(it);
-    }
+            }
         @EventHandler
     public void onPlace(BlockPlaceEvent e) {
         ItemMeta m = e.getItemInHand().getItemMeta();
@@ -262,6 +262,14 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         return it;
     }
 
+    private String toRoman(int n) {
+        return switch (n) {
+            case 1 -> "I"; case 2 -> "II"; case 3 -> "III"; case 4 -> "IV"; case 5 -> "V";
+            case 6 -> "VI"; case 7 -> "VII"; case 8 -> "VIII"; case 9 -> "IX"; case 10 -> "X";
+            default -> String.valueOf(n);
+        };
+    }
+
     private Map<String, Integer> getAllItemEnchants(ItemStack target) {
         Map<String, Integer> map = new LinkedHashMap<>();
         if (target == null || target.getType() == Material.AIR) return map;
@@ -304,27 +312,14 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         if (!allEnch.isEmpty()) {
             int[] slots = {11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 29, 30, 31, 32, 33};
             int idx = 0;
-            List<String> diamondLines = new ArrayList<>();
-            if (target.hasItemMeta() && target.getItemMeta().hasLore()) {
-                for (Component line : target.getItemMeta().lore()) {
-                    String plain = PlainTextComponentSerializer.plainText().serialize(line);
-                    if (plain.contains("♦")) diamondLines.add(plain.replace("♦", "").trim());
-                }
-            }
-            int customIdx = 0;
             for (var en : allEnch.entrySet()) {
                 if (idx >= slots.length) break;
                 String id = en.getKey();
                 String rawKey = id.substring(id.indexOf(':') + 1);
                 int lvl = en.getValue();
                 boolean isSel = sel.contains(id);
-
-                String displayTitle;
-                if (id.startsWith("custom:") && customIdx < diamondLines.size()) {
-                    displayTitle = diamondLines.get(customIdx++);
-                } else {
-                    displayTitle = RU_ENCH.getOrDefault(rawKey.toLowerCase(), rawKey.toUpperCase()) + " " + lvl;
-                }
+                String name = RU_ENCH.getOrDefault(rawKey.toLowerCase(), rawKey.toUpperCase());
+                String displayTitle = name + " " + toRoman(lvl);
 
                 ItemStack book = new ItemStack(isSel ? Material.ENCHANTED_BOOK : Material.BOOK);
                 ItemMeta bm = book.getItemMeta();
@@ -364,7 +359,7 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         for (NamespacedKey k : pdc.getKeys()) {
             if (k.getNamespace().equals("magmaenchants")) customKeysBefore.add(k.getKey());
         }
-        Set<Integer> diamondIndicesToRemove = new HashSet<>();
+        Set<Integer> indicesToRemove = new HashSet<>();
 
         for (String id : sel) {
             String rawKey = id.substring(id.indexOf(':') + 1);
@@ -373,27 +368,27 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
                 if (ench != null) meta.removeEnchant(ench);
             } else if (id.startsWith("custom:")) {
                 int idx = customKeysBefore.indexOf(rawKey);
-                if (idx != -1) diamondIndicesToRemove.add(idx);
+                if (idx != -1) indicesToRemove.add(idx);
                 pdc.remove(new NamespacedKey("magmaenchants", rawKey));
+                String ruName = RU_ENCH.getOrDefault(rawKey.toLowerCase(), rawKey).toLowerCase();
+                lore.removeIf(line -> {
+                    String plain = PlainTextComponentSerializer.plainText().serialize(line).replace("♦", "").trim().toLowerCase();
+                    return plain.equals(ruName) || plain.startsWith(ruName + " ");
+                });
             }
         }
 
-        if (!diamondIndicesToRemove.isEmpty() && !lore.isEmpty()) {
-            List<Component> newLore = new ArrayList<>();
-            int diamondCounter = 0;
-            for (Component line : lore) {
-                String plain = PlainTextComponentSerializer.plainText().serialize(line);
-                if (plain.contains("♦")) {
-                    if (!diamondIndicesToRemove.contains(diamondCounter++)) newLore.add(line);
-                } else {
-                    newLore.add(line);
-                }
+        if (!indicesToRemove.isEmpty() && lore.size() == customKeysBefore.size()) {
+            List<Component> filtered = new ArrayList<>();
+            for (int i = 0; i < lore.size(); i++) {
+                if (!indicesToRemove.contains(i)) filtered.add(lore.get(i));
             }
-            meta.lore(newLore.isEmpty() ? null : newLore);
+            lore = filtered;
         }
+        meta.lore(lore.isEmpty() ? null : lore);
         target.setItemMeta(meta);
-                }
-        @EventHandler(priority = EventPriority.HIGHEST)
+    }
+            @EventHandler(priority = EventPriority.HIGHEST)
     public void onAnvil(PrepareAnvilEvent e) {
         AnvilInventory inv = e.getInventory();
         if (inv.getLocation() == null || !anvils.contains(locKey(inv.getLocation()))) return;
@@ -534,4 +529,4 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         if (it.getItemMeta() instanceof EnchantmentStorageMeta bm) { bm.addStoredEnchant(e, l, true); it.setItemMeta(bm); }
         else it.addUnsafeEnchantment(e, l);
     }
-        }
+}
