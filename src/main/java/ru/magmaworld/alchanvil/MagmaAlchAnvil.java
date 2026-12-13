@@ -17,6 +17,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BrewingStartEvent;
+import org.bukkit.event.inventory.FurnaceSmeltEvent;
+import org.bukkit.event.inventory.FurnaceStartSmeltEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.inventory.AnvilInventory;
@@ -39,6 +41,9 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     private YamlConfiguration blocksConfig;
     private final Set<String> anvils = new HashSet<>();
     private final Set<String> brewers = new HashSet<>();
+    private final Set<String> fFast = new HashSet<>();
+    private final Set<String> fDouble = new HashSet<>();
+    private final Set<String> fUltra = new HashSet<>();
     private final Map<Enchantment, Integer> limits = Map.of(
             Enchantment.EFFICIENCY, 10, Enchantment.FORTUNE, 5,
             Enchantment.UNBREAKING, 5, Enchantment.PROTECTION, 5, Enchantment.SHARPNESS, 7
@@ -52,6 +57,9 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         blocksConfig = YamlConfiguration.loadConfiguration(blocksFile);
         anvils.addAll(blocksConfig.getStringList("anvils"));
         brewers.addAll(blocksConfig.getStringList("brewers"));
+        fFast.addAll(blocksConfig.getStringList("fFast"));
+        fDouble.addAll(blocksConfig.getStringList("fDouble"));
+        fUltra.addAll(blocksConfig.getStringList("fUltra"));
         getServer().getPluginManager().registerEvents(this, this);
     }
 
@@ -59,6 +67,9 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
     private void saveBlocks() {
         blocksConfig.set("anvils", new ArrayList<>(anvils));
         blocksConfig.set("brewers", new ArrayList<>(brewers));
+        blocksConfig.set("fFast", new ArrayList<>(fFast));
+        blocksConfig.set("fDouble", new ArrayList<>(fDouble));
+        blocksConfig.set("fUltra", new ArrayList<>(fUltra));
         try { blocksConfig.save(blocksFile); } catch (IOException ignored) {}
     }
     private Component txt(String s, NamedTextColor c, boolean bold) {
@@ -66,44 +77,48 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         return bold ? comp.decoration(TextDecoration.BOLD, true) : comp;
     }
 
-    public ItemStack getAnvilItem() {
-        ItemStack it = new ItemStack(Material.ANVIL);
-        ItemMeta m = it.getItemMeta();
-        m.displayName(txt("Наковальня Древних", NamedTextColor.GOLD, true));
-        m.lore(List.of(
-                txt("• Нерушимая наковальня", NamedTextColor.GRAY, false),
-                txt("• Лимиты чар: Острота VII, Эфф. X, Удача V", NamedTextColor.GRAY, false),
-                txt("• Скрещивает зелья II уровня в III", NamedTextColor.GRAY, false)
-        ));
-        m.getPersistentDataContainer().set(customKey, PersistentDataType.STRING, "ANVIL");
-        it.setItemMeta(m);
-        return it;
+    public ItemStack getCustomItem(String type) {
+        return switch (type.toLowerCase()) {
+            case "anvil" -> makeItem(Material.ANVIL, "Наковальня Древних", NamedTextColor.GOLD, "ANVIL",
+                    List.of("• Нерушимая наковальня", "• Лимиты чар: Острота VII, Эфф. X, Удача V", "• Скрещивает зелья II уровня в III"));
+            case "brewer" -> makeItem(Material.BREWING_STAND, "Алхимический котёл", NamedTextColor.LIGHT_PURPLE, "BREWER",
+                    List.of("• Варит зелья в 2 раза быстрее"));
+            case "furnace_fast" -> makeItem(Material.FURNACE, "Печь Скорости", NamedTextColor.AQUA, "F_FAST",
+                    List.of("• Переплавляет предметы в 2 раза быстрее"));
+            case "furnace_double" -> makeItem(Material.FURNACE, "Печь Изобилия", NamedTextColor.GREEN, "F_DOUBLE",
+                    List.of("• Умножает переплавленный лут в ×2"));
+            case "furnace_ultra" -> makeItem(Material.FURNACE, "Магматическая Печь", NamedTextColor.RED, "F_ULTRA",
+                    List.of("• Плавит в 2 раза быстрее", "• Умножает переплавленный лут в ×2"));
+            default -> null;
+        };
     }
 
-    public ItemStack getBrewerItem() {
-        ItemStack it = new ItemStack(Material.BREWING_STAND);
+    private ItemStack makeItem(Material mat, String name, NamedTextColor col, String tag, List<String> loreLines) {
+        ItemStack it = new ItemStack(mat);
         ItemMeta m = it.getItemMeta();
-        m.displayName(txt("Алхимический котёл", NamedTextColor.LIGHT_PURPLE, true));
-        m.lore(List.of(txt("• Варит зелья в 2 раза быстрее", NamedTextColor.GRAY, false)));
-        m.getPersistentDataContainer().set(customKey, PersistentDataType.STRING, "BREWER");
+        m.displayName(txt(name, col, true));
+        List<Component> lore = new ArrayList<>();
+        for (String line : loreLines) lore.add(txt(line, NamedTextColor.GRAY, false));
+        m.lore(lore);
+        m.getPersistentDataContainer().set(customKey, PersistentDataType.STRING, tag);
         it.setItemMeta(m);
         return it;
-    }
-      @Override
+                          }
+        @Override
     public boolean onCommand(CommandSender s, Command cmd, String lbl, String[] args) {
         if (args.length < 3 || !args[0].equalsIgnoreCase("give")) {
-            s.sendMessage(txt("/magmaalch give <игрок> <anvil|brewer> [кол-во]", NamedTextColor.RED, false));
+            s.sendMessage(txt("/magmaalch give <игрок> <anvil|brewer|furnace_fast|furnace_double|furnace_ultra> [кол-во]", NamedTextColor.RED, false));
             return true;
         }
         Player p = Bukkit.getPlayer(args[1]);
         if (p == null) { s.sendMessage(txt("Игрок не в сети.", NamedTextColor.RED, false)); return true; }
         int amt = 1;
         if (args.length >= 4) { try { amt = Integer.parseInt(args[3]); } catch (NumberFormatException ignored) {} }
-        ItemStack it = args[2].equalsIgnoreCase("anvil") ? getAnvilItem() : args[2].equalsIgnoreCase("brewer") ? getBrewerItem() : null;
-        if (it == null) return true;
+        ItemStack it = getCustomItem(args[2]);
+        if (it == null) { s.sendMessage(txt("Неверный тип предмета.", NamedTextColor.RED, false)); return true; }
         it.setAmount(amt);
         p.getInventory().addItem(it);
-        s.sendMessage(txt("Выдано!", NamedTextColor.GREEN, false));
+        s.sendMessage(txt("Выдано игроку " + p.getName(), NamedTextColor.GREEN, false));
         return true;
     }
 
@@ -112,21 +127,54 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         ItemMeta m = e.getItemInHand().getItemMeta();
         if (m == null) return;
         String t = m.getPersistentDataContainer().get(customKey, PersistentDataType.STRING);
-        if ("ANVIL".equals(t)) { anvils.add(locKey(e.getBlock().getLocation())); saveBlocks(); }
-        if ("BREWER".equals(t)) { brewers.add(locKey(e.getBlock().getLocation())); saveBlocks(); }
+        if (t == null) return;
+        String k = locKey(e.getBlock().getLocation());
+        switch (t) {
+            case "ANVIL" -> anvils.add(k);
+            case "BREWER" -> brewers.add(k);
+            case "F_FAST" -> fFast.add(k);
+            case "F_DOUBLE" -> fDouble.add(k);
+            case "F_ULTRA" -> fUltra.add(k);
+        }
+        saveBlocks();
     }
 
     @EventHandler
     public void onBreak(BlockBreakEvent e) {
         String k = locKey(e.getBlock().getLocation());
-        if (anvils.remove(k)) { saveBlocks(); e.setDropItems(false); e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation(), getAnvilItem()); }
-        else if (brewers.remove(k)) { saveBlocks(); e.setDropItems(false); e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation(), getBrewerItem()); }
+        String dropType = anvils.remove(k) ? "anvil" : brewers.remove(k) ? "brewer" :
+                fFast.remove(k) ? "furnace_fast" : fDouble.remove(k) ? "furnace_double" :
+                fUltra.remove(k) ? "furnace_ultra" : null;
+        if (dropType != null) {
+            saveBlocks();
+            e.setDropItems(false);
+            e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation(), getCustomItem(dropType));
+        }
     }
 
     @EventHandler
-    public void onBrew(BrewingStartEvent e) { if (brewers.contains(locKey(e.getBlock().getLocation()))) e.setTotalBrewTime(200); }
+    public void onBrew(BrewingStartEvent e) {
+        if (brewers.contains(locKey(e.getBlock().getLocation()))) e.setTotalBrewTime(200);
+    }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler
+    public void onFurnaceStart(FurnaceStartSmeltEvent e) {
+        String k = locKey(e.getBlock().getLocation());
+        if (fFast.contains(k) || fUltra.contains(k)) {
+            e.setTotalCookTime(Math.max(1, e.getTotalCookTime() / 2));
+        }
+    }
+
+    @EventHandler
+    public void onFurnaceSmelt(FurnaceSmeltEvent e) {
+        String k = locKey(e.getBlock().getLocation());
+        if (fDouble.contains(k) || fUltra.contains(k)) {
+            ItemStack res = e.getResult();
+            res.setAmount(Math.min(res.getMaxStackSize(), res.getAmount() * 2));
+            e.setResult(res);
+        }
+    }
+        @EventHandler(priority = EventPriority.HIGHEST)
     public void onAnvil(PrepareAnvilEvent e) {
         AnvilInventory inv = e.getInventory();
         if (inv.getLocation() == null || !anvils.contains(locKey(inv.getLocation()))) return;
@@ -210,4 +258,4 @@ public class MagmaAlchAnvil extends JavaPlugin implements Listener {
         if (it.getItemMeta() instanceof EnchantmentStorageMeta bm) { bm.addStoredEnchant(e, l, true); it.setItemMeta(bm); }
         else it.addUnsafeEnchantment(e, l);
     }
-    }
+}
